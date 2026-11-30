@@ -1,0 +1,506 @@
+'use strict';
+/* EduHub – one site for teachers & students, online and offline classes.
+   Everything is stored in the browser (localStorage), so the app keeps working
+   with no internet. See README.md for how to add a real backend for syncing. */
+
+// ---------- helpers ----------
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Math.random().toString(36).slice(2, 10);
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const COLORS = ['#4f46e5', '#0d9488', '#c2410c', '#be185d', '#2563eb', '#7c3aed', '#15803d'];
+const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const todayISO = () => iso(new Date());
+const fmtDate = s => new Date(s + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const fmtTime = t => { const [h, m] = t.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
+const ago = ts => { const m = Math.round((Date.now() - ts) / 60000); if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; const h = Math.round(m / 60); if (h < 24) return h + ' h ago'; return Math.round(h / 24) + ' d ago'; };
+const initials = n => n.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+const firstName = n => /\.$/.test(n.split(' ')[0]) ? n : n.split(' ')[0];
+const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ---------- data ----------
+const KEY = 'eduhub-v1';
+let db = load();
+function load() { try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.users) return d; } catch {} return seed(); }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { toast('Could not save on this device'); } }
+
+function seed() {
+  const d = new Date().getDay(), now = Date.now();
+  const plus = n => iso(new Date(now + n * 864e5));
+  return {
+    users: [
+      { id: 'u1', name: 'Ms. Rivera', email: 'teacher@demo.com', pass: 'demo', role: 'teacher' },
+      { id: 'u2', name: 'Alex Kim', email: 'student@demo.com', pass: 'demo', role: 'student' },
+      { id: 'u3', name: 'Priya Shah', email: 'priya@demo.com', pass: 'demo', role: 'student' },
+      { id: 'u4', name: 'Sam Lee', email: 'sam@demo.com', pass: 'demo', role: 'student' },
+    ],
+    classes: [
+      { id: 'c1', name: 'Algebra I', subject: 'Mathematics', code: 'ALG101', teacherId: 'u1', color: COLORS[0],
+        link: 'https://meet.example.com/algebra', room: 'Room 204', students: ['u2', 'u3', 'u4'],
+        schedule: [{ day: d, time: '09:00', mode: 'offline' }, { day: (d + 2) % 7, time: '09:00', mode: 'online' }] },
+      { id: 'c2', name: 'World History', subject: 'Social Studies', code: 'HIS202', teacherId: 'u1', color: COLORS[1],
+        link: 'https://meet.example.com/history', room: 'Room 110', students: ['u2', 'u3'],
+        schedule: [{ day: d, time: '14:00', mode: 'online' }, { day: (d + 3) % 7, time: '11:00', mode: 'offline' }] },
+    ],
+    assignments: [
+      { id: 'a1', classId: 'c1', title: 'Linear equations worksheet', desc: 'Solve problems 1–20 from Chapter 2. Show your working.', due: plus(3), points: 20, at: now - 864e5 },
+      { id: 'a2', classId: 'c2', title: 'Essay: Causes of World War I', desc: 'Write 500 words on the main causes. Cite at least two sources.', due: plus(7), points: 50, at: now - 36e5 },
+    ],
+    submissions: [
+      { id: 's1', assignmentId: 'a1', studentId: 'u3', text: 'All 20 answers done. Q14 was tricky – I used substitution.', at: now - 18e5, grade: null },
+    ],
+    materials: [
+      { id: 'm1', classId: 'c1', title: 'Chapter 2 notes – Linear equations', link: '', at: now - 2 * 864e5,
+        body: 'A linear equation has the form ax + b = c.\n\nSteps to solve:\n1. Move constants to one side.\n2. Divide by the coefficient of x.\n3. Check your answer by substituting back.' },
+    ],
+    announcements: [
+      { id: 'n1', classId: 'c1', by: 'u1', at: now - 72e5, text: "Welcome to Algebra I! Today's class is in person in Room 204 – bring your notebook." },
+      { id: 'n2', classId: 'c2', by: 'u1', at: now - 5e6, text: "Today's history lesson is online. Use the Join button on your dashboard." },
+    ],
+    attendance: [],
+    session: null,
+  };
+}
+
+const me = () => db.users.find(u => u.id === db.session) || null;
+const user = id => db.users.find(u => u.id === id) || { name: 'Unknown' };
+const cls = id => db.classes.find(c => c.id === id);
+const isTeacher = u => u && u.role === 'teacher';
+const myClasses = u => db.classes.filter(c => isTeacher(u) ? c.teacherId === u.id : c.students.includes(u.id));
+const mySub = (aId, sId) => db.submissions.find(s => s.assignmentId === aId && s.studentId === sId);
+function attendancePct(classIds, sid) {
+  const recs = db.attendance.filter(r => classIds.includes(r.classId));
+  if (!recs.length) return null;
+  return Math.round(100 * recs.filter(r => r.present.includes(sid)).length / recs.length);
+}
+
+// ---------- network status ----------
+function updateNet() {
+  const on = navigator.onLine;
+  const p = $('#net');
+  p.className = 'pill ' + (on ? 'on' : 'off');
+  p.textContent = on ? '● Online' : '● Offline – saved on device';
+  document.body.classList.toggle('is-offline', !on);
+}
+addEventListener('online', () => { updateNet(); toast('Back online'); });
+addEventListener('offline', () => { updateNet(); toast('You are offline – everything still works'); });
+
+// ---------- modal form ----------
+let modalHandler = null;
+function openForm(title, html, onSave, okLabel = 'Save') {
+  $('#modalTitle').textContent = title;
+  $('#modalBody').innerHTML = html;
+  $('#modalOk').textContent = okLabel;
+  modalHandler = onSave;
+  $('#modal').showModal();
+  const f = $('#modalBody input, #modalBody textarea, #modalBody select'); if (f) f.focus();
+}
+$('#modalCancel').onclick = () => $('#modal').close();
+$('#modalForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const form = e.target;
+  if (!form.checkValidity()) { form.reportValidity(); return; }
+  const data = Object.fromEntries(new FormData(form));
+  if (modalHandler && modalHandler(data, form) === false) return;
+  $('#modal').close(); save(); render();
+});
+
+// ---------- routing ----------
+addEventListener('hashchange', render);
+function render() {
+  const u = me();
+  renderUserbox(u);
+  if (!u) return renderLogin();
+  const [, view, id, tab] = location.hash.split('/');
+  const c = view === 'class' && cls(id);
+  if (c && (isTeacher(u) ? c.teacherId === u.id : c.students.includes(u.id))) return renderClass(u, c, tab || 'stream');
+  renderDashboard(u);
+}
+
+function renderUserbox(u) {
+  $('#userbox').innerHTML = u ? `
+    <span class="uname small"><b>${esc(u.name)}</b> <span class="muted">· ${u.role === 'teacher' ? 'Teacher' : 'Student'}</span></span>
+    <span class="avatar" aria-hidden="true">${esc(initials(u.name))}</span>
+    <button class="btn sm ghost" data-act="logout">Sign out</button>` : '';
+}
+
+// ---------- login ----------
+let authMode = 'signin';
+function renderLogin() {
+  $('#app').innerHTML = `
+  <section class="auth">
+    <div>
+      <h1 style="font-size:2rem">One classroom for everyone – online or in person.</h1>
+      <p class="muted">EduHub brings teachers and students together in a single website. Run classes online or in the classroom, share notes and homework, and keep working even without internet.</p>
+      <ul class="features">
+        <li><span class="badge online">Online</span><div><b>Live online classes</b><span class="muted small">One-tap “Join” links for virtual lessons.</span></div></li>
+        <li><span class="badge offline">In person</span><div><b>Classroom sessions</b><span class="muted small">Room, timetable and attendance for offline lessons.</span></div></li>
+        <li><span class="badge done">No internet</span><div><b>Works offline</b><span class="muted small">Install it like an app. Notes, homework and attendance are saved on your device.</span></div></li>
+      </ul>
+    </div>
+    <div class="card">
+      <div class="seg" role="tablist">
+        <button class="${authMode === 'signin' ? 'active' : ''}" data-act="auth-mode" data-mode="signin">Sign in</button>
+        <button class="${authMode === 'signup' ? 'active' : ''}" data-act="auth-mode" data-mode="signup">Create account</button>
+      </div>
+      <form id="authForm">
+        ${authMode === 'signup' ? `
+          <label for="f-name">Full name</label><input id="f-name" name="name" required>
+          <label>I am a</label>
+          <div class="seg"><button type="button" class="active" data-act="role" data-role="student">Student</button><button type="button" data-act="role" data-role="teacher">Teacher</button></div>
+          <input type="hidden" name="role" value="student">` : ''}
+        <label for="f-email">Email</label><input id="f-email" name="email" type="email" required autocomplete="username">
+        <label for="f-pass">Password</label><input id="f-pass" name="pass" type="password" required autocomplete="current-password">
+        <button class="btn primary" style="width:100%;justify-content:center;margin-top:16px">${authMode === 'signin' ? 'Sign in' : 'Create account'}</button>
+      </form>
+      <p class="muted small" style="text-align:center;margin:16px 0 8px">Or try the demo</p>
+      <div class="row">
+        <button class="btn" data-act="demo" data-email="teacher@demo.com">👩‍🏫 Demo teacher</button>
+        <button class="btn" data-act="demo" data-email="student@demo.com">🎒 Demo student</button>
+      </div>
+    </div>
+  </section>`;
+  $('#authForm').onsubmit = e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    const email = d.email.trim().toLowerCase();
+    if (authMode === 'signin') {
+      const u = db.users.find(x => x.email === email && x.pass === d.pass);
+      if (!u) return toast('Wrong email or password');
+      return login(u);
+    }
+    if (db.users.some(x => x.email === email)) return toast('That email already has an account');
+    const u = { id: uid(), name: d.name.trim(), email, pass: d.pass, role: d.role };
+    db.users.push(u); login(u);
+  };
+}
+function login(u) { db.session = u.id; save(); location.hash = '#/'; render(); toast('Welcome, ' + firstName(u.name) + '!'); }
+
+// ---------- dashboard ----------
+function sessionRow(c, s) {
+  const online = s.mode === 'online';
+  return `<li>
+    <div style="min-width:70px"><b>${fmtTime(s.time)}</b></div>
+    <div class="grow"><a href="#/class/${c.id}"><b>${esc(c.name)}</b></a><br>
+      <span class="badge ${s.mode}">${online ? 'Online' : 'In person'}</span>
+      <span class="muted small">${online ? 'Video lesson' : '📍 ' + esc(c.room || 'Room TBA')}</span></div>
+    ${online && safeUrl(c.link) ? `<a class="btn sm primary needs-net" href="${esc(c.link)}" target="_blank" rel="noopener">Join</a>` : ''}
+  </li>`;
+}
+
+function renderDashboard(u) {
+  const classes = myClasses(u), ids = classes.map(c => c.id);
+  const today = new Date().getDay();
+  const sessions = classes.flatMap(c => c.schedule.filter(s => s.day === today).map(s => ({ c, s }))).sort((a, b) => a.s.time.localeCompare(b.s.time));
+  const work = db.assignments.filter(a => ids.includes(a.classId)).sort((a, b) => a.due.localeCompare(b.due));
+  let stats;
+  if (isTeacher(u)) {
+    const students = new Set(classes.flatMap(c => c.students)).size;
+    const toGrade = db.submissions.filter(s => s.grade == null && work.some(a => a.id === s.assignmentId)).length;
+    stats = [['Classes', classes.length], ['Students', students], ['To grade', toGrade], ["Today's sessions", sessions.length]];
+  } else {
+    const pending = work.filter(a => !mySub(a.id, u.id)).length;
+    const pct = attendancePct(ids, u.id);
+    stats = [['Classes', classes.length], ['Homework due', pending], ['Attendance', pct == null ? '—' : pct + '%'], ["Today's sessions", sessions.length]];
+  }
+  const upcoming = work.filter(a => a.due >= todayISO()).slice(0, 6);
+
+  $('#app').innerHTML = `
+    <h1>Hello, ${esc(firstName(u.name))} 👋</h1>
+    <p class="muted">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+    <div class="grid stats">${stats.map(([l, n]) => `<div class="card stat"><div class="num">${n}</div><div class="muted small">${l}</div></div>`).join('')}</div>
+
+    <div class="dash" style="margin-top:16px">
+      <div class="card"><h2>Today's timetable</h2>
+        ${sessions.length ? `<ul class="list">${sessions.map(x => sessionRow(x.c, x.s)).join('')}</ul>` : '<p class="empty">No classes today. Enjoy!</p>'}
+      </div>
+      <div class="card"><h2>${isTeacher(u) ? 'Upcoming deadlines' : 'Your homework'}</h2>
+        ${upcoming.length ? `<ul class="list">${upcoming.map(a => {
+          const c = cls(a.classId);
+          let tag = '';
+          if (isTeacher(u)) { const n = db.submissions.filter(s => s.assignmentId === a.id).length; tag = `<span class="muted small">${n}/${c.students.length} handed in</span>`; }
+          else tag = mySub(a.id, u.id) ? '<span class="badge done">Done</span>' : '<span class="badge offline">To do</span>';
+          return `<li><div class="grow"><a href="#/class/${c.id}/work"><b>${esc(a.title)}</b></a><br><span class="muted small">${esc(c.name)} · due ${fmtDate(a.due)}</span></div>${tag}</li>`;
+        }).join('')}</ul>` : '<p class="empty">Nothing due. 🎉</p>'}
+      </div>
+    </div>
+
+    <div class="section-head"><h2>My classes</h2>
+      ${isTeacher(u) ? '<button class="btn primary" data-act="new-class">+ New class</button>' : '<button class="btn primary" data-act="join-class">+ Join with code</button>'}
+    </div>
+    ${classes.length ? `<div class="grid cols-3">${classes.map(c => `
+      <a class="card class-card" href="#/class/${c.id}">
+        <div class="banner" style="background:${esc(c.color)}"><h3>${esc(c.name)}</h3><p>${[c.subject, user(c.teacherId).name].filter(Boolean).map(esc).join(' · ')}</p></div>
+        <div class="body">${c.schedule.map(s => `<div>${DAYS[s.day].slice(0, 3)} ${fmtTime(s.time)} <span class="badge ${s.mode}">${s.mode === 'online' ? 'Online' : 'In person'}</span></div>`).join('') || 'No timetable yet'}</div>
+      </a>`).join('')}</div>`
+      : `<div class="card empty">${isTeacher(u) ? 'Create your first class to get started.' : 'Ask your teacher for a class code, then tap “Join with code”.'}</div>`}
+  `;
+}
+
+// ---------- class page ----------
+function renderClass(u, c, tab) {
+  const T = isTeacher(u);
+  const tabs = [['stream', 'Stream'], ['work', 'Homework'], ['materials', 'Notes & materials'], ['attendance', 'Attendance'], ['people', 'People']];
+  let body = '';
+  if (tab === 'work') body = workTab(u, c);
+  else if (tab === 'materials') body = materialsTab(u, c);
+  else if (tab === 'attendance') body = T ? attendanceTeacher(c) : attendanceStudent(u, c);
+  else if (tab === 'people') body = peopleTab(u, c);
+  else body = streamTab(u, c);
+
+  $('#app').innerHTML = `
+    <p><a href="#/">← Dashboard</a></p>
+    <div class="hero" style="background:${esc(c.color)}">
+      <div class="row" style="align-items:flex-start">
+        <div style="flex:3 1 260px"><h1>${esc(c.name)}</h1><div>${[c.subject, user(c.teacherId).name].filter(Boolean).map(esc).join(' · ')}</div></div>
+        ${T ? `<div style="flex:0 0 auto" class="row"><button class="btn sm" data-act="edit-class">Edit class</button></div>` : ''}
+      </div>
+      <div class="meta">
+        ${T ? `<span>Class code: <code>${esc(c.code)}</code></span>` : ''}
+        <span>📍 ${esc(c.room || 'No room set')}</span>
+        ${safeUrl(c.link) ? `<a class="needs-net" style="color:#fff" href="${esc(c.link)}" target="_blank" rel="noopener">🎥 Online class link</a>` : ''}
+        <span>🗓 ${c.schedule.map(s => `${DAYS[s.day].slice(0, 3)} ${fmtTime(s.time)} (${s.mode === 'online' ? 'online' : 'in person'})`).join(', ') || 'No timetable'}</span>
+      </div>
+    </div>
+    <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/class/${c.id}/${k}" class="${k === tab ? 'active' : ''}">${l}</a>`).join('')}</nav>
+    ${body}`;
+}
+
+function streamTab(u, c) {
+  const posts = db.announcements.filter(a => a.classId === c.id).sort((a, b) => b.at - a.at);
+  return `
+    ${isTeacher(u) ? `<form class="card" id="postForm" style="margin-bottom:16px">
+      <label for="p-text" style="margin-top:0">Post an announcement</label>
+      <textarea id="p-text" name="text" required placeholder="e.g. Tomorrow's class moves online – use the Join link."></textarea>
+      <div style="text-align:right;margin-top:8px"><button class="btn primary">Post</button></div></form>` : ''}
+    <div class="card">${posts.length ? `<ul class="list">${posts.map(p => `<li style="align-items:flex-start">
+      <span class="avatar">${esc(initials(user(p.by).name))}</span>
+      <div class="grow"><b>${esc(user(p.by).name)}</b> <span class="muted small">· ${ago(p.at)}</span><p class="post">${esc(p.text)}</p></div>
+      ${isTeacher(u) ? `<button class="btn sm ghost danger" data-act="del" data-coll="announcements" data-id="${p.id}">Delete</button>` : ''}
+    </li>`).join('')}</ul>` : '<p class="empty">No announcements yet.</p>'}</div>`;
+}
+
+function workTab(u, c) {
+  const T = isTeacher(u);
+  const list = db.assignments.filter(a => a.classId === c.id).sort((a, b) => a.due.localeCompare(b.due));
+  return `
+    <div class="section-head" style="margin-top:0"><h2>Homework</h2>${T ? '<button class="btn primary" data-act="new-assignment">+ Assignment</button>' : ''}</div>
+    <div class="card">${list.length ? list.map(a => {
+      const sub = !T && mySub(a.id, u.id);
+      const late = a.due < todayISO();
+      const subs = db.submissions.filter(s => s.assignmentId === a.id);
+      const status = T ? `<span class="muted small">${subs.length}/${c.students.length} handed in</span>`
+        : sub ? `<span class="badge done">${sub.grade != null ? `Graded ${sub.grade}/${a.points}` : 'Handed in'}</span>`
+        : `<span class="badge ${late ? 'late' : 'offline'}">${late ? 'Missing' : 'To do'}</span>`;
+      return `<details class="item"><summary><div class="grow"><b>${esc(a.title)}</b><br><span class="muted small">Due ${fmtDate(a.due)} · ${a.points} points</span></div>${status}</summary>
+        <div class="inner"><p class="post">${esc(a.desc)}</p>
+        ${T ? `
+          <h3 style="margin-top:14px">Submissions</h3>
+          ${c.students.length ? `<ul class="list">${c.students.map(sid => {
+            const s = mySub(a.id, sid);
+            return `<li style="align-items:flex-start"><div class="grow"><b>${esc(user(sid).name)}</b><br>
+              ${s ? `<span class="muted small">Handed in ${ago(s.at)}</span><p class="post">${esc(s.text)}</p>` : '<span class="muted small">Not handed in</span>'}</div>
+              ${s ? `<form class="row grade-form" data-sub="${s.id}" style="flex:0 0 170px"><input name="grade" type="number" min="0" max="${a.points}" value="${s.grade ?? ''}" placeholder="/${a.points}" aria-label="Grade"><button class="btn sm">Grade</button></form>` : ''}
+            </li>`; }).join('')}</ul>` : '<p class="empty">No students in this class yet.</p>'}
+          <button class="btn sm ghost danger" data-act="del" data-coll="assignments" data-id="${a.id}">Delete assignment</button>`
+        : `<form class="submit-form" data-a="${a.id}">
+            <label for="sub-${a.id}">Your answer</label>
+            <textarea id="sub-${a.id}" name="text" required placeholder="Type your answer or a link to your work">${esc(sub ? sub.text : '')}</textarea>
+            <div style="text-align:right;margin-top:8px"><button class="btn primary">${sub ? 'Update' : 'Hand in'}</button></div>
+          </form>`}
+        </div></details>`;
+    }).join('') : '<p class="empty">No homework yet.</p>'}</div>`;
+}
+
+function materialsTab(u, c) {
+  const T = isTeacher(u);
+  const list = db.materials.filter(m => m.classId === c.id).sort((a, b) => b.at - a.at);
+  return `
+    <div class="section-head" style="margin-top:0"><h2>Notes & materials</h2>${T ? '<button class="btn primary" data-act="new-material">+ Add notes</button>' : ''}</div>
+    <p class="muted small">Notes are stored on this device, so students can read them without internet. Download a copy to keep it anywhere.</p>
+    <div class="card">${list.length ? list.map(m => `
+      <details class="item"><summary><div class="grow"><b>📄 ${esc(m.title)}</b><br><span class="muted small">Added ${ago(m.at)}</span></div></summary>
+        <div class="inner"><p class="post">${esc(m.body)}</p>
+          ${safeUrl(m.link) ? `<p><a class="needs-net" href="${esc(m.link)}" target="_blank" rel="noopener">Open link ↗</a></p>` : ''}
+          <div class="row" style="justify-content:flex-start"><button class="btn sm" style="flex:0 0 auto" data-act="download" data-id="${m.id}">⬇ Download</button>
+          ${T ? `<button class="btn sm ghost danger" style="flex:0 0 auto" data-act="del" data-coll="materials" data-id="${m.id}">Delete</button>` : ''}</div>
+        </div></details>`).join('') : '<p class="empty">No notes shared yet.</p>'}</div>`;
+}
+
+function attendanceTeacher(c) {
+  const recs = db.attendance.filter(r => r.classId === c.id).sort((a, b) => b.date.localeCompare(a.date));
+  const todaySession = c.schedule.find(s => s.day === new Date().getDay());
+  const existing = recs.find(r => r.date === todayISO());
+  return `
+    <form class="card" id="attForm">
+      <h2>Take attendance</h2>
+      <div class="row">
+        <div><label for="att-date">Date</label><input id="att-date" type="date" name="date" value="${todayISO()}" required></div>
+        <div><label for="att-mode">Session type</label><select id="att-mode" name="mode">
+          <option value="offline" ${todaySession && todaySession.mode === 'offline' ? 'selected' : ''}>In person</option>
+          <option value="online" ${todaySession && todaySession.mode === 'online' ? 'selected' : ''}>Online</option></select></div>
+      </div>
+      <div style="margin-top:12px">${c.students.map(sid => `<label class="check"><input type="checkbox" name="p" value="${sid}" ${!existing || existing.present.includes(sid) ? 'checked' : ''}> ${esc(user(sid).name)}</label>`).join('') || '<p class="empty">No students yet.</p>'}</div>
+      <div style="text-align:right;margin-top:10px"><button class="btn primary">Save attendance</button></div>
+    </form>
+    <div class="card" style="margin-top:16px"><h2>History</h2>
+      ${recs.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Present</th><th>Absent</th></tr></thead><tbody>
+      ${recs.map(r => `<tr><td>${fmtDate(r.date)}</td><td><span class="badge ${r.mode}">${r.mode === 'online' ? 'Online' : 'In person'}</span></td>
+        <td>${r.present.length}/${c.students.length}</td><td class="small muted">${c.students.filter(s => !r.present.includes(s)).map(s => esc(user(s).name)).join(', ') || '—'}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="empty">No attendance taken yet.</p>'}</div>`;
+}
+
+function attendanceStudent(u, c) {
+  const recs = db.attendance.filter(r => r.classId === c.id).sort((a, b) => b.date.localeCompare(a.date));
+  const pct = attendancePct([c.id], u.id);
+  return `<div class="card"><h2>My attendance ${pct != null ? `· ${pct}%` : ''}</h2>
+    ${recs.length ? `<ul class="list">${recs.map(r => `<li><div class="grow">${fmtDate(r.date)} <span class="badge ${r.mode}">${r.mode === 'online' ? 'Online' : 'In person'}</span></div>
+      ${r.present.includes(u.id) ? '<span class="badge done">Present</span>' : '<span class="badge late">Absent</span>'}</li>`).join('')}</ul>` : '<p class="empty">Your teacher has not taken attendance yet.</p>'}</div>`;
+}
+
+function peopleTab(u, c) {
+  const T = isTeacher(u);
+  return `<div class="card"><h2>Teacher</h2><ul class="list"><li><span class="avatar">${esc(initials(user(c.teacherId).name))}</span><div class="grow">${esc(user(c.teacherId).name)}</div></li></ul>
+    <h2 style="margin-top:16px">Students (${c.students.length})</h2>
+    ${T ? `<p class="muted small">Students join with the class code <b>${esc(c.code)}</b>.</p>` : ''}
+    <ul class="list">${c.students.map(sid => `<li><span class="avatar">${esc(initials(user(sid).name))}</span><div class="grow">${esc(user(sid).name)}${T ? ` <span class="muted small">${esc(user(sid).email)}</span>` : ''}</div>
+      ${T ? `<button class="btn sm ghost danger" data-act="remove-student" data-id="${sid}">Remove</button>` : ''}</li>`).join('') || '<li class="empty">No students yet.</li>'}</ul></div>`;
+}
+
+// ---------- forms ----------
+function classForm(c = {}) {
+  const sched = c.schedule || [];
+  const rows = [0, 1, 2, 3].map(i => {
+    const s = sched[i] || {};
+    return `<div class="row" style="margin-top:6px">
+      <select name="day${i}" aria-label="Day"><option value="">— day —</option>${DAYS.map((d, n) => `<option value="${n}" ${s.day === n ? 'selected' : ''}>${d}</option>`).join('')}</select>
+      <input type="time" name="time${i}" value="${s.time || '09:00'}" aria-label="Time">
+      <select name="mode${i}" aria-label="Type"><option value="offline" ${s.mode !== 'online' ? 'selected' : ''}>In person</option><option value="online" ${s.mode === 'online' ? 'selected' : ''}>Online</option></select>
+    </div>`;
+  }).join('');
+  return `
+    <label for="c-name">Class name</label><input id="c-name" name="name" required value="${esc(c.name || '')}" placeholder="e.g. Biology 9A">
+    <label for="c-subj">Subject</label><input id="c-subj" name="subject" value="${esc(c.subject || '')}" placeholder="e.g. Science">
+    <label for="c-room">Classroom (for in-person sessions)</label><input id="c-room" name="room" value="${esc(c.room || '')}" placeholder="e.g. Room 12">
+    <label for="c-link">Online meeting link (Zoom, Meet, Teams…)</label><input id="c-link" name="link" type="url" value="${esc(c.link || '')}" placeholder="https://">
+    <label>Weekly timetable</label>${rows}
+    <label for="c-color">Colour</label><select id="c-color" name="color">${COLORS.map((col, i) => `<option value="${col}" ${c.color === col ? 'selected' : ''}>${['Indigo', 'Teal', 'Orange', 'Pink', 'Blue', 'Purple', 'Green'][i]}</option>`).join('')}</select>
+    ${c.id ? '<p style="margin-top:16px"><button type="button" class="btn sm ghost danger" data-act="delete-class">Delete this class</button></p>' : ''}`;
+}
+function readClassForm(d) {
+  const schedule = [0, 1, 2, 3].filter(i => d['day' + i] !== '').map(i => ({ day: +d['day' + i], time: d['time' + i] || '09:00', mode: d['mode' + i] }));
+  return { name: d.name.trim(), subject: d.subject.trim(), room: d.room.trim(), link: d.link.trim(), color: d.color, schedule };
+}
+function newCode() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s;
+  do { s = Array.from({ length: 6 }, () => A[Math.floor(Math.random() * A.length)]).join(''); } while (db.classes.some(c => c.code === s));
+  return s;
+}
+
+// ---------- actions (event delegation) ----------
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const u = me(), act = el.dataset.act;
+  const [, , classId] = location.hash.split('/');
+  const c = cls(classId);
+
+  switch (act) {
+    case 'logout': db.session = null; save(); location.hash = ''; render(); break;
+    case 'auth-mode': authMode = el.dataset.mode; renderLogin(); break;
+    case 'role': el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === el));
+      $('#authForm [name=role]').value = el.dataset.role; break;
+    case 'demo': login(db.users.find(x => x.email === el.dataset.email)); break;
+
+    case 'new-class':
+      openForm('New class', classForm(), d => {
+        db.classes.push({ id: uid(), code: newCode(), teacherId: u.id, students: [], ...readClassForm(d) });
+        toast('Class created – share the code with students');
+      }, 'Create'); break;
+    case 'edit-class':
+      openForm('Edit class', classForm(c), d => { Object.assign(c, readClassForm(d)); toast('Class updated'); }); break;
+    case 'delete-class':
+      if (!confirm(`Delete “${c.name}” and all its homework, notes and attendance?`)) return;
+      ['assignments', 'materials', 'announcements', 'attendance'].forEach(k => db[k] = db[k].filter(x => x.classId !== c.id));
+      db.classes = db.classes.filter(x => x !== c);
+      $('#modal').close(); save(); location.hash = '#/'; toast('Class deleted'); break;
+    case 'join-class':
+      openForm('Join a class', `<label for="j-code">Class code from your teacher</label><input id="j-code" name="code" required placeholder="e.g. ALG101" style="text-transform:uppercase">`, d => {
+        const k = db.classes.find(x => x.code === d.code.trim().toUpperCase());
+        if (!k) { toast('No class with that code'); return false; }
+        if (k.students.includes(u.id)) { toast('You are already in this class'); return false; }
+        k.students.push(u.id); toast('Joined ' + k.name);
+      }, 'Join'); break;
+    case 'remove-student':
+      if (!confirm(`Remove ${user(el.dataset.id).name} from this class?`)) return;
+      c.students = c.students.filter(s => s !== el.dataset.id); save(); render(); break;
+
+    case 'new-assignment':
+      openForm('New assignment', `
+        <label for="a-title">Title</label><input id="a-title" name="title" required>
+        <label for="a-desc">Instructions</label><textarea id="a-desc" name="desc"></textarea>
+        <div class="row"><div><label for="a-due">Due date</label><input id="a-due" type="date" name="due" required value="${iso(new Date(Date.now() + 7 * 864e5))}"></div>
+        <div><label for="a-pts">Points</label><input id="a-pts" type="number" name="points" min="1" value="10" required></div></div>`, d => {
+        db.assignments.push({ id: uid(), classId: c.id, title: d.title.trim(), desc: d.desc.trim(), due: d.due, points: +d.points, at: Date.now() });
+        toast('Assignment posted');
+      }, 'Post'); break;
+    case 'new-material':
+      openForm('Add notes', `
+        <label for="m-title">Title</label><input id="m-title" name="title" required placeholder="e.g. Week 3 notes">
+        <label for="m-body">Notes</label><textarea id="m-body" name="body" style="min-height:160px" placeholder="Type or paste the notes here – students can read them offline."></textarea>
+        <label for="m-link">Link (optional – video, PDF, website)</label><input id="m-link" name="link" type="url" placeholder="https://">`, d => {
+        db.materials.push({ id: uid(), classId: c.id, title: d.title.trim(), body: d.body.trim(), link: d.link.trim(), at: Date.now() });
+        toast('Notes shared');
+      }, 'Share'); break;
+    case 'download': {
+      const m = db.materials.find(x => x.id === el.dataset.id);
+      const blob = new Blob([`${m.title}\n${'='.repeat(m.title.length)}\n\n${m.body}${m.link ? '\n\nLink: ' + m.link : ''}\n`], { type: 'text/plain' });
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: m.title.replace(/[^\w\- ]+/g, '') + '.txt' });
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); break;
+    }
+    case 'del':
+      if (!confirm('Delete this item?')) return;
+      db[el.dataset.coll] = db[el.dataset.coll].filter(x => x.id !== el.dataset.id);
+      if (el.dataset.coll === 'assignments') db.submissions = db.submissions.filter(s => s.assignmentId !== el.dataset.id);
+      save(); render(); break;
+  }
+});
+
+document.addEventListener('submit', e => {
+  const f = e.target, u = me();
+  const c = cls(location.hash.split('/')[2]);
+  if (f.id === 'postForm') {
+    e.preventDefault();
+    db.announcements.push({ id: uid(), classId: c.id, by: u.id, at: Date.now(), text: f.text.value.trim() });
+    toast('Posted');
+  } else if (f.classList.contains('submit-form')) {
+    e.preventDefault();
+    const existing = mySub(f.dataset.a, u.id);
+    if (existing) Object.assign(existing, { text: f.text.value.trim(), at: Date.now(), grade: null });
+    else db.submissions.push({ id: uid(), assignmentId: f.dataset.a, studentId: u.id, text: f.text.value.trim(), at: Date.now(), grade: null });
+    toast('Handed in ✔');
+  } else if (f.classList.contains('grade-form')) {
+    e.preventDefault();
+    const s = db.submissions.find(x => x.id === f.dataset.sub);
+    s.grade = f.grade.value === '' ? null : +f.grade.value;
+    toast('Grade saved');
+  } else if (f.id === 'attForm') {
+    e.preventDefault();
+    const present = [...f.querySelectorAll('[name=p]:checked')].map(i => i.value);
+    db.attendance = db.attendance.filter(r => !(r.classId === c.id && r.date === f.date.value));
+    db.attendance.push({ id: uid(), classId: c.id, date: f.date.value, mode: f.mode.value, present });
+    toast('Attendance saved');
+  } else return;
+  save(); render();
+});
+
+// ---------- start ----------
+updateNet();
+render();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

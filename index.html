@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EduHub</title>
+  <meta name="description" content="One place for teachers and students – online and in-person classes, works offline.">
+  <meta name="theme-color" content="#4f46e5">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="brand"><img src="icon.svg" alt="" width="28" height="28"> EduHub</a>
+    <span id="net" class="pill"></span>
+    <div id="userbox" class="userbox"></div>
+  </header>
+  <main id="app"></main>
+
+  <dialog id="modal">
+    <form id="modalForm" novalidate>
+      <h2 id="modalTitle"></h2>
+      <div id="modalBody"></div>
+      <div class="actions">
+        <button type="button" class="btn ghost" id="modalCancel">Cancel</button>
+        <button type="submit" class="btn primary" id="modalOk">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
