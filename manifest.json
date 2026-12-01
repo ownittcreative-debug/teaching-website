@@ -1,6 +1,6 @@
 {
-  "name": "EduHub – Classes Online & Offline",
-  "short_name": "EduHub",
+  "name": "StudySphere – Classes Online & Offline",
+  "short_name": "StudySphere",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#f6f7fb",

@@ -1,4 +1,4 @@
-# EduHub – one website for teachers & students (online + offline)
+# StudySphere – one website for teachers & students (online + offline)
 
 ## What it does
 **Teachers**

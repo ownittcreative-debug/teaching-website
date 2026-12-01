@@ -1,7 +1,37 @@
 'use strict';
-/* EduHub – one site for teachers & students, online and offline classes.
+/* StudySphere – one site for teachers & students, online and offline classes.
    Everything is stored in the browser (localStorage), so the app keeps working
    with no internet. See README.md for how to add a real backend for syncing. */
+
+// ---------- site content: edit these to change the home page ----------
+const SITE = {
+  name: 'StudySphere',
+  tagline: 'Learning online, in person and offline.',
+  about: 'StudySphere is a learning platform that brings tutors and students together in one place. Join live online classes from home or attend in-person sessions at our centre. Every class, homework task, note and grade lives here, and the app keeps working even when your internet doesn\'t.',
+  courses: [
+    { icon: '➗', title: 'Mathematics', level: 'Grades 6–12', desc: 'Algebra, geometry and problem-solving, built step by step with regular practice tests.', modes: ['online', 'offline'] },
+    { icon: '🔬', title: 'Science', level: 'Grades 6–12', desc: 'Physics, chemistry and biology with clear explanations and real-world examples.', modes: ['online', 'offline'] },
+    { icon: '📖', title: 'English', level: 'All levels', desc: 'Grammar, reading, writing and speaking skills for school and everyday confidence.', modes: ['online', 'offline'] },
+    { icon: '💻', title: 'Computer & Coding', level: 'Beginners to intermediate', desc: 'Computer basics, then programming with fun hands-on projects.', modes: ['online'] },
+    { icon: '🌍', title: 'Social Studies', level: 'Grades 6–10', desc: 'History, geography and civics made simple, with notes and revision maps.', modes: ['offline'] },
+    { icon: '📝', title: 'Exam Preparation', level: 'Board & entrance exams', desc: 'Mock tests, past papers and doubt-clearing sessions before exams.', modes: ['online', 'offline'] },
+  ],
+  reasons: [
+    { icon: '🔀', title: 'Online or in person – your choice', text: 'Attend from home or in our classroom. Switch any week.' },
+    { icon: '📶', title: 'Works without internet', text: 'Notes, homework and timetables open offline. Install it like an app.' },
+    { icon: '👩‍🏫', title: 'Caring, qualified tutors', text: 'Small batches so every student gets personal attention.' },
+    { icon: '📊', title: 'Track progress easily', text: 'See grades, homework status and attendance at a glance.' },
+    { icon: '🗂️', title: 'Everything in one place', text: 'Announcements, study material and homework – no lost papers.' },
+    { icon: '💰', title: 'Affordable fees', text: 'Quality learning at fair prices, with flexible plans.' },
+  ],
+  contact: {
+    phone: '+91 95829 70410',
+    whatsapp: '+91 95829 70410',
+    email: 'studysphere099@gmail.com',
+    address: '',                       // ← add your address here later (leave '' to hide it)
+    hours: 'Open 24 hours, 7 days a week',
+  },
+};
 
 // ---------- helpers ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -123,48 +153,110 @@ function render() {
 }
 
 function renderUserbox(u) {
-  $('#userbox').innerHTML = u ? `
-    <span class="uname small"><b>${esc(u.name)}</b> <span class="muted">· ${u.role === 'teacher' ? 'Teacher' : 'Student'}</span></span>
+  $('#userbox').innerHTML = !u ? `
+    <nav class="landnav">${[['about', 'About'], ['courses', 'Courses'], ['why', 'Why us'], ['contact', 'Contact']].map(([t, l]) => `<button class="btn ghost sm" data-act="goto" data-target="${t}">${l}</button>`).join('')}</nav>
+    <button class="btn primary sm" data-act="goto" data-target="login">Log in</button>` : `
+    <span class="uname small"><b>${esc(u.name)}</b> <span class="muted">· ${roleName(u.role)}</span></span>
     <span class="avatar" aria-hidden="true">${esc(initials(u.name))}</span>
-    <button class="btn sm ghost" data-act="logout">Sign out</button>` : '';
+    <button class="btn sm ghost" data-act="logout">Sign out</button>`;
 }
 
-// ---------- login ----------
-let authMode = 'signin';
+// ---------- home page (landing + login) ----------
+let authMode = 'signin', loginRole = 'student';
+const roleName = r => r === 'teacher' ? 'Tutor' : 'Student';
+
 function renderLogin() {
+  const C = SITE.contact, R = roleName(loginRole), r = R.toLowerCase();
   $('#app').innerHTML = `
-  <section class="auth">
+  <section class="land-hero" id="about">
     <div>
-      <h1 style="font-size:2rem">One classroom for everyone – online or in person.</h1>
-      <p class="muted">EduHub brings teachers and students together in a single website. Run classes online or in the classroom, share notes and homework, and keep working even without internet.</p>
-      <ul class="features">
-        <li><span class="badge online">Online</span><div><b>Live online classes</b><span class="muted small">One-tap “Join” links for virtual lessons.</span></div></li>
-        <li><span class="badge offline">In person</span><div><b>Classroom sessions</b><span class="muted small">Room, timetable and attendance for offline lessons.</span></div></li>
-        <li><span class="badge done">No internet</span><div><b>Works offline</b><span class="muted small">Install it like an app. Notes, homework and attendance are saved on your device.</span></div></li>
+      <span class="eyebrow">Online · In person · Works offline</span>
+      <h1 class="big">What is ${esc(SITE.name)}?</h1>
+      <p class="lead">${esc(SITE.about)}</p>
+      <ul class="hero-points">
+        <li><span class="badge online">Online</span> Live video classes with one-tap Join links</li>
+        <li><span class="badge offline">In person</span> Classroom sessions with timetable and attendance</li>
+        <li><span class="badge done">Offline</span> Notes and homework open even without internet</li>
       </ul>
-    </div>
-    <div class="card">
-      <div class="seg" role="tablist">
-        <button class="${authMode === 'signin' ? 'active' : ''}" data-act="auth-mode" data-mode="signin">Sign in</button>
-        <button class="${authMode === 'signup' ? 'active' : ''}" data-act="auth-mode" data-mode="signup">Create account</button>
+      <div class="row" style="justify-content:flex-start;margin-top:20px">
+        <button class="btn primary" style="flex:0 0 auto" data-act="goto" data-target="courses">Explore courses</button>
+        <button class="btn" style="flex:0 0 auto" data-act="goto" data-target="contact">Contact us</button>
       </div>
+    </div>
+
+    <div class="card login-card" id="login">
+      <div class="seg role-toggle" role="tablist" aria-label="Log in as">
+        <button role="tab" aria-selected="${loginRole === 'teacher'}" class="${loginRole === 'teacher' ? 'active' : ''}" data-act="login-role" data-role="teacher">👩‍🏫 Login as Tutor</button>
+        <button role="tab" aria-selected="${loginRole === 'student'}" class="${loginRole === 'student' ? 'active' : ''}" data-act="login-role" data-role="student">🎒 Login as Student</button>
+      </div>
+      <h2 style="margin-top:14px">${authMode === 'signin' ? `${R} login` : `Create a ${r} account`}</h2>
+      <p class="muted small" style="margin:0">${loginRole === 'teacher' ? 'Manage your classes, homework, notes and attendance.' : 'See your timetable, join classes and hand in homework.'}</p>
       <form id="authForm">
-        ${authMode === 'signup' ? `
-          <label for="f-name">Full name</label><input id="f-name" name="name" required>
-          <label>I am a</label>
-          <div class="seg"><button type="button" class="active" data-act="role" data-role="student">Student</button><button type="button" data-act="role" data-role="teacher">Teacher</button></div>
-          <input type="hidden" name="role" value="student">` : ''}
+        ${authMode === 'signup' ? '<label for="f-name">Full name</label><input id="f-name" name="name" required autocomplete="name">' : ''}
         <label for="f-email">Email</label><input id="f-email" name="email" type="email" required autocomplete="username">
-        <label for="f-pass">Password</label><input id="f-pass" name="pass" type="password" required autocomplete="current-password">
-        <button class="btn primary" style="width:100%;justify-content:center;margin-top:16px">${authMode === 'signin' ? 'Sign in' : 'Create account'}</button>
+        <label for="f-pass">Password</label><input id="f-pass" name="pass" type="password" required autocomplete="${authMode === 'signin' ? 'current-password' : 'new-password'}">
+        <button class="btn primary wide" style="margin-top:16px">${authMode === 'signin' ? `Log in as ${R}` : `Create ${r} account`}</button>
       </form>
-      <p class="muted small" style="text-align:center;margin:16px 0 8px">Or try the demo</p>
-      <div class="row">
-        <button class="btn" data-act="demo" data-email="teacher@demo.com">👩‍🏫 Demo teacher</button>
-        <button class="btn" data-act="demo" data-email="student@demo.com">🎒 Demo student</button>
-      </div>
+      <p class="small center" style="margin:12px 0 0">${authMode === 'signin'
+        ? `New here? <button class="link" data-act="auth-mode" data-mode="signup">Create a ${r} account</button>`
+        : `Already have an account? <button class="link" data-act="auth-mode" data-mode="signin">Log in</button>`}</p>
+      <div class="divider"><span>or</span></div>
+      <button class="btn wide" data-act="demo">Try the ${r} demo</button>
     </div>
-  </section>`;
+  </section>
+
+  <section class="land-section" id="courses">
+    <h2 class="sec-title">Courses we offer</h2>
+    <p class="muted sec-sub">Pick a course and learn the way that suits you: online, in our classroom, or both.</p>
+    <div class="grid cols-3">${SITE.courses.map(c => `
+      <article class="card course">
+        <div class="course-icon" aria-hidden="true">${c.icon}</div>
+        <h3>${esc(c.title)}</h3>
+        <p class="muted small" style="margin:0 0 8px">${esc(c.level)}</p>
+        <p class="small">${esc(c.desc)}</p>
+        <div class="course-foot">
+          <span>${c.modes.map(m => `<span class="badge ${m}">${m === 'online' ? 'Online' : 'In person'}</span>`).join(' ')}</span>
+          <button class="btn sm" data-act="enroll">Enroll</button>
+        </div>
+      </article>`).join('')}</div>
+  </section>
+
+  <section class="land-section" id="why">
+    <h2 class="sec-title">Why choose ${esc(SITE.name)}?</h2>
+    <p class="muted sec-sub">Everything tutors and students need, in one simple place.</p>
+    <div class="grid cols-3">${SITE.reasons.map(x => `
+      <div class="card reason"><div class="reason-icon" aria-hidden="true">${x.icon}</div><div><h3>${esc(x.title)}</h3><p class="muted small" style="margin:0">${esc(x.text)}</p></div></div>`).join('')}</div>
+  </section>
+
+  <section class="land-section" id="contact">
+    <h2 class="sec-title">Contact us</h2>
+    <p class="muted sec-sub">Questions about courses, timings or fees? We're happy to help.</p>
+    <div class="contact-grid">
+      <div class="card">
+        <ul class="list contact-list">
+          <li><span class="ci">📞</span><div class="grow"><b>Phone</b><br><a href="tel:${esc(C.phone.replace(/[^\d+]/g, ''))}">${esc(C.phone)}</a></div></li>
+          ${C.whatsapp ? `<li><span class="ci">💬</span><div class="grow"><b>WhatsApp</b><br><a class="needs-net" href="https://wa.me/${esc(C.whatsapp.replace(/\D/g, ''))}" target="_blank" rel="noopener">${esc(C.whatsapp)}</a></div></li>` : ''}
+          <li><span class="ci">✉️</span><div class="grow"><b>Email</b><br><a href="mailto:${esc(C.email)}">${esc(C.email)}</a></div></li>
+          ${C.address ? `<li><span class="ci">📍</span><div class="grow"><b>Address</b><br>${esc(C.address)}</div></li>` : ''}
+          <li><span class="ci">🕘</span><div class="grow"><b>Hours</b><br>${esc(C.hours)}</div></li>
+        </ul>
+      </div>
+      <form class="card" id="contactForm">
+        <h3>Send us a message</h3>
+        <label for="ct-name">Your name</label><input id="ct-name" name="name" required>
+        <label for="ct-email">Your email or phone</label><input id="ct-email" name="from" required>
+        <label for="ct-msg">Message</label><textarea id="ct-msg" name="msg" required placeholder="e.g. I'd like to know about the Maths course timings."></textarea>
+        <button class="btn primary wide" style="margin-top:14px">Send message</button>
+        <p class="muted small" style="margin:8px 0 0">This opens your email app with the message filled in.</p>
+      </form>
+    </div>
+  </section>
+
+  <footer class="land-foot">
+    <div><b>${esc(SITE.name)}</b> · ${esc(SITE.tagline)}</div>
+    <div class="muted small">© ${new Date().getFullYear()} ${esc(SITE.name)}. All rights reserved.</div>
+  </footer>`;
+
   $('#authForm').onsubmit = e => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
@@ -172,14 +264,21 @@ function renderLogin() {
     if (authMode === 'signin') {
       const u = db.users.find(x => x.email === email && x.pass === d.pass);
       if (!u) return toast('Wrong email or password');
+      if (u.role !== loginRole) return toast(`That is a ${roleName(u.role).toLowerCase()} account – switch to “Login as ${roleName(u.role)}”`);
       return login(u);
     }
     if (db.users.some(x => x.email === email)) return toast('That email already has an account');
-    const u = { id: uid(), name: d.name.trim(), email, pass: d.pass, role: d.role };
+    const u = { id: uid(), name: d.name.trim(), email, pass: d.pass, role: loginRole };
     db.users.push(u); login(u);
   };
+  $('#contactForm').onsubmit = e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    location.href = `mailto:${C.email}?subject=${encodeURIComponent('Enquiry from ' + d.name)}&body=${encodeURIComponent(d.msg + '\n\n— ' + d.name + ' (' + d.from + ')')}`;
+  };
 }
-function login(u) { db.session = u.id; save(); location.hash = '#/'; render(); toast('Welcome, ' + firstName(u.name) + '!'); }
+function login(u) { db.session = u.id; save(); location.hash = '#/'; render(); scrollTo(0, 0); toast('Welcome, ' + firstName(u.name) + '!'); }
+function goTo(id) { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 
 // ---------- dashboard ----------
 function sessionRow(c, s) {
@@ -411,10 +510,15 @@ document.addEventListener('click', e => {
 
   switch (act) {
     case 'logout': db.session = null; save(); location.hash = ''; render(); break;
-    case 'auth-mode': authMode = el.dataset.mode; renderLogin(); break;
-    case 'role': el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === el));
-      $('#authForm [name=role]').value = el.dataset.role; break;
-    case 'demo': login(db.users.find(x => x.email === el.dataset.email)); break;
+    case 'auth-mode': authMode = el.dataset.mode; renderLogin(); goTo('login'); break;
+    case 'login-role': {
+      const keep = ['#f-name', '#f-email', '#f-pass'].map(sel => [sel, $(sel) ? $(sel).value : '']);
+      loginRole = el.dataset.role; renderLogin();
+      keep.forEach(([sel, v]) => { if (v && $(sel)) $(sel).value = v; }); break;
+    }
+    case 'goto': goTo(el.dataset.target); break;
+    case 'enroll': loginRole = 'student'; authMode = 'signup'; renderLogin(); goTo('login'); toast('Create a student account to enroll'); break;
+    case 'demo': login(db.users.find(x => x.email === (loginRole === 'teacher' ? 'teacher@demo.com' : 'student@demo.com'))); break;
 
     case 'new-class':
       openForm('New class', classForm(), d => {
