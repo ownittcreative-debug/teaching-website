@@ -52,7 +52,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 10);
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const COLORS = ['#4f46e5', '#0d9488', '#c2410c', '#be185d', '#2563eb', '#7c3aed', '#15803d'];
+const COLORS = ['#1f7a3f', '#0f766e', '#9a6400', '#4d7c0f', '#2563eb', '#be185d', '#7c3aed'];
 const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const todayISO = () => iso(new Date());
 const fmtDate = s => new Date(s + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -71,6 +71,7 @@ function toast(msg) {
 const KEY = 'eduhub-v1';
 let db = load();
 function load() { try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.users) return d; } catch {} return seed(); }
+(db.classes || []).forEach(c => { c.color = { '#4f46e5': '#1f7a3f', '#0d9488': '#0f766e', '#c2410c': '#9a6400', '#15803d': '#4d7c0f' }[c.color] || c.color; });
 function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { toast('Could not save on this device'); } }
 
 function seed() {
@@ -171,7 +172,7 @@ function renderUserbox(u) {
   if (PREVIEW && !$('#previewTag')) $('#net').insertAdjacentHTML('afterend', '<span id="previewTag" class="pill off" title="You are seeing hidden sections">Preview</span>');
   $('#userbox').innerHTML = !u ? `
     <nav class="landnav">${[['about', 'About'], ['courses', 'Courses'], ['find', 'Find teacher'], ['why', 'Why us'], ['contact', 'Contact']].filter(([t]) => t !== 'find' || showFind()).map(([t, l]) => `<button class="btn ghost sm" data-act="goto" data-target="${t}">${l}</button>`).join('')}</nav>
-    <button class="btn primary sm" data-act="goto" data-target="login">Log in</button>` : `
+    <button class="btn accent sm" data-act="goto" data-target="login">Log in</button>` : `
     <span class="uname small"><b>${esc(u.name)}</b> <span class="muted">· ${roleName(u.role)}</span></span>
     <span class="avatar" aria-hidden="true">${esc(initials(u.name))}</span>
     <button class="btn sm ghost" data-act="logout">Sign out</button>`;
@@ -180,7 +181,7 @@ function renderUserbox(u) {
 // ---------- home page (landing + login) ----------
 let authMode = 'signin', loginRole = 'student';
 const roleName = r => r === 'teacher' ? 'Tutor' : 'Student';
-const TUTOR_COLORS = ['#4f46e5', '#0d9488', '#c2410c', '#be185d', '#2563eb', '#7c3aed', '#15803d'];
+const TUTOR_COLORS = ['#1f7a3f', '#9a6400', '#0f766e', '#4d7c0f', '#166534', '#a16207', '#065f46'];
 
 function loginCardHtml() {
   const R = roleName(loginRole), r = R.toLowerCase();
@@ -661,7 +662,7 @@ function classForm(c = {}) {
     <label for="c-room">Classroom (for in-person sessions)</label><input id="c-room" name="room" value="${esc(c.room || '')}" placeholder="e.g. Room 12">
     <label for="c-link">Online meeting link (Zoom, Meet, Teams…)</label><input id="c-link" name="link" type="url" value="${esc(c.link || '')}" placeholder="https://">
     <label>Weekly timetable</label>${rows}
-    <label for="c-color">Colour</label><select id="c-color" name="color">${COLORS.map((col, i) => `<option value="${col}" ${c.color === col ? 'selected' : ''}>${['Indigo', 'Teal', 'Orange', 'Pink', 'Blue', 'Purple', 'Green'][i]}</option>`).join('')}</select>
+    <label for="c-color">Colour</label><select id="c-color" name="color">${COLORS.map((col, i) => `<option value="${col}" ${c.color === col ? 'selected' : ''}>${['Green', 'Teal', 'Mustard', 'Olive', 'Blue', 'Pink', 'Purple'][i]}</option>`).join('')}</select>
     ${c.id ? '<p style="margin-top:16px"><button type="button" class="btn sm ghost danger" data-act="delete-class">Delete this class</button></p>' : ''}`;
 }
 function readClassForm(d) {
