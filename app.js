@@ -6,6 +6,9 @@
 // ---------- site content: edit these to change the home page ----------
 const SITE = {
   name: 'StudySphere',
+  // "Find your teacher" is hidden on the live site. Open the site with ?preview at the end of the
+  // address to see it. Change to true to show it to everyone.
+  showFindTeacher: false,
   tagline: 'Learning online, in person and offline.',
   about: 'StudySphere is a learning platform that brings tutors and students together in one place. Join live online classes from home or attend in-person sessions at our centre. Every class, homework task, note and grade lives here, and the app keeps working even when your internet doesn\'t.',
   courses: [
@@ -24,6 +27,15 @@ const SITE = {
     { icon: '🗂️', title: 'Everything in one place', text: 'Announcements, study material and homework – no lost papers.' },
     { icon: '💰', title: 'Affordable fees', text: 'Quality learning at fair prices, with flexible plans.' },
   ],
+  // Sample tutors for "Find your teacher" – replace with your real tutors.
+  tutors: [
+    { name: 'Ananya Sharma', subjects: ['Mathematics', 'Exam Preparation'], exp: 8, modes: ['online', 'offline'], langs: ['English', 'Hindi'], bio: 'Makes algebra and geometry feel easy with step-by-step methods and weekly practice tests.' },
+    { name: 'Rahul Verma', subjects: ['Science', 'Exam Preparation'], exp: 6, modes: ['online', 'offline'], langs: ['English', 'Hindi'], bio: 'Physics and chemistry through everyday experiments and clear diagrams.' },
+    { name: 'Priya Nair', subjects: ['English'], exp: 10, modes: ['online'], langs: ['English', 'Malayalam'], bio: 'Grammar, writing and spoken English, with a focus on building confidence.' },
+    { name: 'Arjun Mehta', subjects: ['Computer & Coding'], exp: 5, modes: ['online'], langs: ['English', 'Hindi', 'Gujarati'], bio: 'Teaches coding with fun projects – from first programs to simple websites and games.' },
+    { name: 'Sneha Kapoor', subjects: ['Social Studies'], exp: 7, modes: ['offline'], langs: ['English', 'Hindi', 'Punjabi'], bio: 'Brings history and geography to life with stories, maps and revision notes.' },
+    { name: 'Vikram Singh', subjects: ['Mathematics', 'Science'], exp: 12, modes: ['offline'], langs: ['English', 'Hindi'], bio: 'Patient classroom teacher who keeps batches small so every doubt gets answered.' },
+  ],
   contact: {
     phone: '+91 95829 70410',
     whatsapp: '+91 95829 70410',
@@ -34,6 +46,8 @@ const SITE = {
 };
 
 // ---------- helpers ----------
+const PREVIEW = new URLSearchParams(location.search).has('preview');
+const showFind = () => SITE.showFindTeacher || PREVIEW;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -145,16 +159,18 @@ addEventListener('hashchange', render);
 function render() {
   const u = me();
   renderUserbox(u);
-  if (!u) return renderLogin();
   const [, view, id, tab] = location.hash.split('/');
+  if (view === 'find' && showFind()) return renderFind();
+  if (!u) return renderLogin();
   const c = view === 'class' && cls(id);
   if (c && (isTeacher(u) ? c.teacherId === u.id : c.students.includes(u.id))) return renderClass(u, c, tab || 'stream');
   renderDashboard(u);
 }
 
 function renderUserbox(u) {
+  if (PREVIEW && !$('#previewTag')) $('#net').insertAdjacentHTML('afterend', '<span id="previewTag" class="pill off" title="You are seeing hidden sections">Preview</span>');
   $('#userbox').innerHTML = !u ? `
-    <nav class="landnav">${[['about', 'About'], ['courses', 'Courses'], ['why', 'Why us'], ['contact', 'Contact']].map(([t, l]) => `<button class="btn ghost sm" data-act="goto" data-target="${t}">${l}</button>`).join('')}</nav>
+    <nav class="landnav">${[['about', 'About'], ['courses', 'Courses'], ['find', 'Find teacher'], ['why', 'Why us'], ['contact', 'Contact']].filter(([t]) => t !== 'find' || showFind()).map(([t, l]) => `<button class="btn ghost sm" data-act="goto" data-target="${t}">${l}</button>`).join('')}</nav>
     <button class="btn primary sm" data-act="goto" data-target="login">Log in</button>` : `
     <span class="uname small"><b>${esc(u.name)}</b> <span class="muted">· ${roleName(u.role)}</span></span>
     <span class="avatar" aria-hidden="true">${esc(initials(u.name))}</span>
@@ -164,27 +180,11 @@ function renderUserbox(u) {
 // ---------- home page (landing + login) ----------
 let authMode = 'signin', loginRole = 'student';
 const roleName = r => r === 'teacher' ? 'Tutor' : 'Student';
+const TUTOR_COLORS = ['#4f46e5', '#0d9488', '#c2410c', '#be185d', '#2563eb', '#7c3aed', '#15803d'];
 
-function renderLogin() {
-  const C = SITE.contact, R = roleName(loginRole), r = R.toLowerCase();
-  $('#app').innerHTML = `
-  <section class="land-hero" id="about">
-    <div>
-      <span class="eyebrow">Online · In person · Works offline</span>
-      <h1 class="big">What is ${esc(SITE.name)}?</h1>
-      <p class="lead">${esc(SITE.about)}</p>
-      <ul class="hero-points">
-        <li><span class="badge online">Online</span> Live video classes with one-tap Join links</li>
-        <li><span class="badge offline">In person</span> Classroom sessions with timetable and attendance</li>
-        <li><span class="badge done">Offline</span> Notes and homework open even without internet</li>
-      </ul>
-      <div class="row" style="justify-content:flex-start;margin-top:20px">
-        <button class="btn primary" style="flex:0 0 auto" data-act="goto" data-target="courses">Explore courses</button>
-        <button class="btn" style="flex:0 0 auto" data-act="goto" data-target="contact">Contact us</button>
-      </div>
-    </div>
-
-    <div class="card login-card" id="login">
+function loginCardHtml() {
+  const R = roleName(loginRole), r = R.toLowerCase();
+  return `
       <div class="seg role-toggle" role="tablist" aria-label="Log in as">
         <button role="tab" aria-selected="${loginRole === 'teacher'}" class="${loginRole === 'teacher' ? 'active' : ''}" data-act="login-role" data-role="teacher">👩‍🏫 Login as Tutor</button>
         <button role="tab" aria-selected="${loginRole === 'student'}" class="${loginRole === 'student' ? 'active' : ''}" data-act="login-role" data-role="student">🎒 Login as Student</button>
@@ -201,62 +201,15 @@ function renderLogin() {
         ? `New here? <button class="link" data-act="auth-mode" data-mode="signup">Create a ${r} account</button>`
         : `Already have an account? <button class="link" data-act="auth-mode" data-mode="signin">Log in</button>`}</p>
       <div class="divider"><span>or</span></div>
-      <button class="btn wide" data-act="demo">Try the ${r} demo</button>
-    </div>
-  </section>
-
-  <section class="land-section" id="courses">
-    <h2 class="sec-title">Courses we offer</h2>
-    <p class="muted sec-sub">Pick a course and learn the way that suits you: online, in our classroom, or both.</p>
-    <div class="grid cols-3">${SITE.courses.map(c => `
-      <article class="card course">
-        <div class="course-icon" aria-hidden="true">${c.icon}</div>
-        <h3>${esc(c.title)}</h3>
-        <p class="muted small" style="margin:0 0 8px">${esc(c.level)}</p>
-        <p class="small">${esc(c.desc)}</p>
-        <div class="course-foot">
-          <span>${c.modes.map(m => `<span class="badge ${m}">${m === 'online' ? 'Online' : 'In person'}</span>`).join(' ')}</span>
-          <button class="btn sm" data-act="enroll">Enroll</button>
-        </div>
-      </article>`).join('')}</div>
-  </section>
-
-  <section class="land-section" id="why">
-    <h2 class="sec-title">Why choose ${esc(SITE.name)}?</h2>
-    <p class="muted sec-sub">Everything tutors and students need, in one simple place.</p>
-    <div class="grid cols-3">${SITE.reasons.map(x => `
-      <div class="card reason"><div class="reason-icon" aria-hidden="true">${x.icon}</div><div><h3>${esc(x.title)}</h3><p class="muted small" style="margin:0">${esc(x.text)}</p></div></div>`).join('')}</div>
-  </section>
-
-  <section class="land-section" id="contact">
-    <h2 class="sec-title">Contact us</h2>
-    <p class="muted sec-sub">Questions about courses, timings or fees? We're happy to help.</p>
-    <div class="contact-grid">
-      <div class="card">
-        <ul class="list contact-list">
-          <li><span class="ci">📞</span><div class="grow"><b>Phone</b><br><a href="tel:${esc(C.phone.replace(/[^\d+]/g, ''))}">${esc(C.phone)}</a></div></li>
-          ${C.whatsapp ? `<li><span class="ci">💬</span><div class="grow"><b>WhatsApp</b><br><a class="needs-net" href="https://wa.me/${esc(C.whatsapp.replace(/\D/g, ''))}" target="_blank" rel="noopener">${esc(C.whatsapp)}</a></div></li>` : ''}
-          <li><span class="ci">✉️</span><div class="grow"><b>Email</b><br><a href="mailto:${esc(C.email)}">${esc(C.email)}</a></div></li>
-          ${C.address ? `<li><span class="ci">📍</span><div class="grow"><b>Address</b><br>${esc(C.address)}</div></li>` : ''}
-          <li><span class="ci">🕘</span><div class="grow"><b>Hours</b><br>${esc(C.hours)}</div></li>
-        </ul>
-      </div>
-      <form class="card" id="contactForm">
-        <h3>Send us a message</h3>
-        <label for="ct-name">Your name</label><input id="ct-name" name="name" required>
-        <label for="ct-email">Your email or phone</label><input id="ct-email" name="from" required>
-        <label for="ct-msg">Message</label><textarea id="ct-msg" name="msg" required placeholder="e.g. I'd like to know about the Maths course timings."></textarea>
-        <button class="btn primary wide" style="margin-top:14px">Send message</button>
-        <p class="muted small" style="margin:8px 0 0">This opens your email app with the message filled in.</p>
-      </form>
-    </div>
-  </section>
-
-  <footer class="land-foot">
-    <div><b>${esc(SITE.name)}</b> · ${esc(SITE.tagline)}</div>
-    <div class="muted small">© ${new Date().getFullYear()} ${esc(SITE.name)}. All rights reserved.</div>
-  </footer>`;
-
+      <button class="btn wide" data-act="demo">Try the ${r} demo</button>`;
+}
+function refreshLoginCard() {
+  const keep = ['#f-name', '#f-email', '#f-pass'].map(sel => [sel, $(sel) ? $(sel).value : '']);
+  $('#login').innerHTML = loginCardHtml();
+  keep.forEach(([sel, v]) => { if (v && $(sel)) $(sel).value = v; });
+  bindAuthForm();
+}
+function bindAuthForm() {
   $('#authForm').onsubmit = e => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
@@ -271,14 +224,234 @@ function renderLogin() {
     const u = { id: uid(), name: d.name.trim(), email, pass: d.pass, role: loginRole };
     db.users.push(u); login(u);
   };
+}
+
+// ----- Find your teacher -----
+const tf = { q: '', subject: 'All', mode: 'any' };
+function contactTutorLink(t) {
+  const msg = `Hi ${SITE.name}, I'd like to take classes with ${t.name} (${t.subjects.join(', ')}).`;
+  const C = SITE.contact;
+  if (C.whatsapp) return `https://wa.me/${C.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`;
+  return `mailto:${C.email}?subject=${encodeURIComponent('Tutor request: ' + t.name)}&body=${encodeURIComponent(msg)}`;
+}
+function tutorCards() {
+  const q = tf.q.trim().toLowerCase();
+  const list = SITE.tutors.filter(t =>
+    (tf.subject === 'All' || t.subjects.includes(tf.subject)) &&
+    (tf.mode === 'any' || t.modes.includes(tf.mode)) &&
+    (!q || [t.name, t.bio, ...t.subjects, ...t.langs].join(' ').toLowerCase().includes(q)));
+  if (!list.length) return `<div class="card empty" style="grid-column:1/-1;text-align:center">No tutor matches that search yet. <button class="link" data-act="t-reset">Show all tutors</button> or <button class="link" data-act="goto" data-target="contact">ask us</button> and we'll find one for you.</div>`;
+  return list.map((t, i) => `
+    <article class="card tutor tilt" data-reveal="zoom" style="--d:${(i % 6) * 80}ms">
+      <div class="tutor-top">
+        <span class="tavatar" style="background:${TUTOR_COLORS[SITE.tutors.indexOf(t) % TUTOR_COLORS.length]}" aria-hidden="true">${esc(initials(t.name))}</span>
+        <div><h3>${esc(t.name)}</h3><div class="muted small">${t.exp} years of teaching</div></div>
+      </div>
+      <div class="tags">${t.subjects.map(s => `<span class="tag">${esc(s)}</span>`).join('')}</div>
+      <p class="small" style="flex:1">${esc(t.bio)}</p>
+      <div class="muted small">🗣 ${t.langs.map(esc).join(', ')}</div>
+      <div class="course-foot">
+        <span>${t.modes.map(m => `<span class="badge ${m}">${m === 'online' ? 'Online' : 'In person'}</span>`).join(' ')}</span>
+        <a class="btn sm primary needs-net" href="${esc(contactTutorLink(t))}" target="_blank" rel="noopener">Request tutor</a>
+      </div>
+    </article>`).join('');
+}
+function refreshTutors() { const g = $('#tutorGrid'); if (g) { g.innerHTML = tutorCards(); setupMotion(); } }
+function tutorDirectoryHtml() {
+  const subjects = ['All', ...new Set(SITE.tutors.flatMap(t => t.subjects))];
+  return `
+    <div class="card tfilters" data-reveal="up">
+      <div class="row">
+        <div style="flex:3 1 220px"><label for="t-q" class="sr-only">Search tutors</label>
+          <input id="t-q" type="search" placeholder="🔎 Search by name, subject or language" value="${esc(tf.q)}"></div>
+        <div style="flex:1 1 150px"><label for="t-mode" class="sr-only">Class type</label>
+          <select id="t-mode">
+            <option value="any" ${tf.mode === 'any' ? 'selected' : ''}>Online or in person</option>
+            <option value="online" ${tf.mode === 'online' ? 'selected' : ''}>Online only</option>
+            <option value="offline" ${tf.mode === 'offline' ? 'selected' : ''}>In person only</option>
+          </select></div>
+      </div>
+      <div class="chips" role="group" aria-label="Subject">${subjects.map(s => `<button class="chip ${tf.subject === s ? 'active' : ''}" data-act="t-subject" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+    </div>
+    <div id="tutorGrid" class="grid cols-3" style="margin-top:16px">${tutorCards()}</div>`;
+}
+function renderFind() {
+  $('#app').innerHTML = `
+    <p><a href="#/">← Back</a></p>
+    <h1 class="sec-title" data-reveal="blur">Find your teacher</h1>
+    <p class="muted sec-sub">Search by subject, language or class type, then tap “Request tutor” to message us.</p>
+    ${tutorDirectoryHtml()}`;
+  setupMotion();
+}
+
+function renderLogin() {
+  const C = SITE.contact;
+  const words = `What is ${SITE.name}?`.split(' ');
+  const ticker = [...SITE.courses.map(c => c.title), 'Learn online', 'Learn in person', 'Learn anywhere'];
+  const tickRow = cls => `<div class="ticker-row ${cls}">${[0, 1, 2, 3].map(() => ticker.map(t => `<span>${esc(t)}</span><span class="dot">✦</span>`).join('')).join('')}</div>`;
+  $('#app').innerHTML = `
+  <div class="landing">
+  <div class="scroll-progress" aria-hidden="true"></div>
+  <section class="land-hero" id="about">
+    <div class="blob b1" data-speed="0.25" aria-hidden="true"></div>
+    <div class="blob b2" data-speed="-0.15" aria-hidden="true"></div>
+    <div class="blob b3" data-speed="0.4" aria-hidden="true"></div>
+    <div>
+      <span class="eyebrow" data-reveal="up">Online · In person · Works offline</span>
+      <h1 class="big words" aria-label="${esc(words.join(' '))}">${words.map((w, i) => `<span class="w" style="--i:${i}" aria-hidden="true">${esc(w)}</span>`).join(' ')}</h1>
+      <p class="lead" data-reveal="blur" style="--d:250ms">${esc(SITE.about)}</p>
+      <ul class="hero-points">
+        <li data-reveal="left" style="--d:350ms"><span class="badge online">Online</span> Live video classes with one-tap Join links</li>
+        <li data-reveal="left" style="--d:450ms"><span class="badge offline">In person</span> Classroom sessions with timetable and attendance</li>
+        <li data-reveal="left" style="--d:550ms"><span class="badge done">Offline</span> Notes and homework open even without internet</li>
+      </ul>
+      <div class="row" style="justify-content:flex-start;margin-top:20px;--d:650ms" data-reveal="up">
+        ${showFind() ? '<button class="btn primary" style="flex:0 0 auto" data-act="goto" data-target="find">🔎 Find your teacher</button>' : ''}
+        <button class="btn ${showFind() ? '' : 'primary'}" style="flex:0 0 auto" data-act="goto" data-target="courses">Explore courses</button>
+      </div>
+    </div>
+    <div class="card login-card" id="login" data-reveal="right" style="--d:200ms">${loginCardHtml()}</div>
+  </section>
+
+  <section class="stats-strip" aria-label="StudySphere at a glance">
+    ${[[SITE.courses.length, '+', 'Courses'], ...(showFind() ? [[SITE.tutors.length, '+', 'Tutors']] : []), [24, '/7', 'Support'], [2, '', 'Ways to learn']].map(([n, suf, l], i) => `
+      <div class="stat-pop" data-reveal="zoom" style="--d:${i * 120}ms"><div class="num"><span class="count" data-to="${n}">0</span>${suf}</div><div class="muted small">${l}</div></div>`).join('')}
+  </section>
+
+  <div class="ticker" aria-hidden="true">${tickRow('t1')}${tickRow('t2')}</div>
+
+  <section class="land-section" id="courses">
+    <h2 class="sec-title" data-reveal="blur">Courses we offer</h2>
+    <p class="muted sec-sub" data-reveal="up">Pick a course and learn the way that suits you: online, in our classroom, or both.</p>
+    <div class="grid cols-3">${SITE.courses.map((c, i) => `
+      <article class="card course tilt" data-reveal="flip" style="--d:${(i % 3) * 110}ms">
+        <div class="course-icon" aria-hidden="true">${c.icon}</div>
+        <h3>${esc(c.title)}</h3>
+        <p class="muted small" style="margin:0 0 8px">${esc(c.level)}</p>
+        <p class="small">${esc(c.desc)}</p>
+        <div class="course-foot">
+          <span>${c.modes.map(m => `<span class="badge ${m}">${m === 'online' ? 'Online' : 'In person'}</span>`).join(' ')}</span>
+          <button class="btn sm" data-act="enroll">Enroll</button>
+        </div>
+      </article>`).join('')}</div>
+  </section>
+
+  ${showFind() ? `<section class="land-section" id="find">
+    <h2 class="sec-title" data-reveal="blur">Find your teacher</h2>
+    <p class="muted sec-sub" data-reveal="up">Search by subject, language or class type, then tap “Request tutor” to message us.</p>
+    ${tutorDirectoryHtml()}
+  </section>` : ''}
+
+  <section class="land-section" id="why">
+    <h2 class="sec-title" data-reveal="blur">Why choose ${esc(SITE.name)}?</h2>
+    <p class="muted sec-sub" data-reveal="up">Everything tutors and students need, in one simple place.</p>
+    <div class="grid cols-3">${SITE.reasons.map((x, i) => `
+      <div class="card reason" data-reveal="${i % 2 ? 'right' : 'left'}" style="--d:${(i % 3) * 100}ms"><div class="reason-icon" aria-hidden="true">${x.icon}</div><div><h3>${esc(x.title)}</h3><p class="muted small" style="margin:0">${esc(x.text)}</p></div></div>`).join('')}</div>
+  </section>
+
+  <section class="land-section" id="contact">
+    <h2 class="sec-title" data-reveal="blur">Contact us</h2>
+    <p class="muted sec-sub" data-reveal="up">Questions about courses, timings or fees? We're happy to help.</p>
+    <div class="contact-grid">
+      <div class="card" data-reveal="left">
+        <ul class="list contact-list">
+          <li><span class="ci">📞</span><div class="grow"><b>Phone</b><br><a href="tel:${esc(C.phone.replace(/[^\d+]/g, ''))}">${esc(C.phone)}</a></div></li>
+          ${C.whatsapp ? `<li><span class="ci">💬</span><div class="grow"><b>WhatsApp</b><br><a class="needs-net" href="https://wa.me/${esc(C.whatsapp.replace(/\D/g, ''))}" target="_blank" rel="noopener">${esc(C.whatsapp)}</a></div></li>` : ''}
+          <li><span class="ci">✉️</span><div class="grow"><b>Email</b><br><a href="mailto:${esc(C.email)}">${esc(C.email)}</a></div></li>
+          ${C.address ? `<li><span class="ci">📍</span><div class="grow"><b>Address</b><br>${esc(C.address)}</div></li>` : ''}
+          <li><span class="ci">🕘</span><div class="grow"><b>Hours</b><br>${esc(C.hours)}</div></li>
+        </ul>
+      </div>
+      <form class="card" id="contactForm" data-reveal="right" style="--d:120ms">
+        <h3>Send us a message</h3>
+        <label for="ct-name">Your name</label><input id="ct-name" name="name" required>
+        <label for="ct-email">Your email or phone</label><input id="ct-email" name="from" required>
+        <label for="ct-msg">Message</label><textarea id="ct-msg" name="msg" required placeholder="e.g. I'd like to know about the Maths course timings."></textarea>
+        <button class="btn primary wide" style="margin-top:14px">Send message</button>
+        <p class="muted small" style="margin:8px 0 0">This opens your email app with the message filled in.</p>
+      </form>
+    </div>
+  </section>
+
+  <footer class="land-foot" data-reveal="up">
+    <div><b>${esc(SITE.name)}</b> · ${esc(SITE.tagline)}</div>
+    <div class="muted small">© ${new Date().getFullYear()} ${esc(SITE.name)}. All rights reserved.</div>
+  </footer>
+  </div>`;
+
+  bindAuthForm();
   $('#contactForm').onsubmit = e => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
     location.href = `mailto:${C.email}?subject=${encodeURIComponent('Enquiry from ' + d.name)}&body=${encodeURIComponent(d.msg + '\n\n— ' + d.name + ' (' + d.from + ')')}`;
   };
+  setupMotion();
 }
 function login(u) { db.session = u.id; save(); location.hash = '#/'; render(); scrollTo(0, 0); toast('Welcome, ' + firstName(u.name) + '!'); }
-function goTo(id) { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+function goTo(id) { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' }); }
+
+// ----- scroll motion: reveals, counters, parallax, ticker, progress bar, tilt -----
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+let revealObserver = null;
+function setupMotion() {
+  document.documentElement.classList.add('anim');
+  const els = [...document.querySelectorAll('[data-reveal]:not(.in)')];
+  if (reduceMotion() || !('IntersectionObserver' in window)) { els.forEach(revealNow); return; }
+  if (!revealObserver) revealObserver = new IntersectionObserver(entries => entries.forEach(en => {
+    if (en.isIntersecting) { revealNow(en.target); revealObserver.unobserve(en.target); }
+  }), { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+  els.forEach(el => revealObserver.observe(el));
+  measureTicker(); onScrollFx();
+}
+function revealNow(el) {
+  el.classList.add('in');
+  el.querySelectorAll('.count').forEach(countUp);
+}
+function countUp(el) {
+  const to = +el.dataset.to;
+  if (reduceMotion()) { el.textContent = to; return; }
+  const t0 = performance.now(), dur = 1400;
+  const step = now => { const p = Math.min(1, (now - t0) / dur); el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+let tickW = 0;
+function measureTicker() { const r = $('.ticker-row'); tickW = r ? r.scrollWidth / 4 : 0; }
+let fxQueued = false;
+function onScrollFx() {
+  if (fxQueued) return; fxQueued = true;
+  requestAnimationFrame(() => {
+    fxQueued = false;
+    const y = scrollY, max = document.documentElement.scrollHeight - innerHeight;
+    const bar = $('.scroll-progress'); if (bar) bar.style.transform = `scaleX(${max > 0 ? y / max : 0})`;
+    if (reduceMotion()) return;
+    document.querySelectorAll('.blob').forEach(b => { b.style.transform = `translate3d(0, ${y * +b.dataset.speed}px, 0) rotate(${y * 0.05}deg)`; });
+    if (tickW) {
+      const off = (y * 0.45) % tickW;
+      const t1 = $('.ticker .t1'), t2 = $('.ticker .t2');
+      if (t1) t1.style.transform = `translate3d(${-off}px,0,0)`;
+      if (t2) t2.style.transform = `translate3d(${off - tickW}px,0,0)`;
+    }
+  });
+}
+addEventListener('scroll', onScrollFx, { passive: true });
+addEventListener('resize', () => { measureTicker(); onScrollFx(); });
+// gentle 3D tilt on cards (mouse only)
+document.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse' || reduceMotion()) return;
+  const card = e.target.closest('.tilt.in'); if (!card) return;
+  const r = card.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+  card.style.transitionDelay = '0ms';
+  card.style.transform = `perspective(700px) rotateX(${(-y * 7).toFixed(2)}deg) rotateY(${(x * 9).toFixed(2)}deg) translateY(-4px)`;
+});
+document.addEventListener('pointerout', e => {
+  const card = e.target.closest('.tilt'); if (card && !card.contains(e.relatedTarget)) card.style.transform = '';
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 't-q') { tf.q = e.target.value; refreshTutors(); }
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 't-mode') { tf.mode = e.target.value; refreshTutors(); }
+});
 
 // ---------- dashboard ----------
 function sessionRow(c, s) {
@@ -330,7 +503,7 @@ function renderDashboard(u) {
     </div>
 
     <div class="section-head"><h2>My classes</h2>
-      ${isTeacher(u) ? '<button class="btn primary" data-act="new-class">+ New class</button>' : '<button class="btn primary" data-act="join-class">+ Join with code</button>'}
+      ${isTeacher(u) ? '<button class="btn primary" data-act="new-class">+ New class</button>' : '<span class="row" style="flex:0 0 auto;gap:8px">' + (showFind() ? '<a class="btn" href="#/find">🔎 Find a teacher</a>' : '') + '<button class="btn primary" data-act="join-class">+ Join with code</button></span>'}
     </div>
     ${classes.length ? `<div class="grid cols-3">${classes.map(c => `
       <a class="card class-card" href="#/class/${c.id}">
@@ -510,14 +683,15 @@ document.addEventListener('click', e => {
 
   switch (act) {
     case 'logout': db.session = null; save(); location.hash = ''; render(); break;
-    case 'auth-mode': authMode = el.dataset.mode; renderLogin(); goTo('login'); break;
-    case 'login-role': {
-      const keep = ['#f-name', '#f-email', '#f-pass'].map(sel => [sel, $(sel) ? $(sel).value : '']);
-      loginRole = el.dataset.role; renderLogin();
-      keep.forEach(([sel, v]) => { if (v && $(sel)) $(sel).value = v; }); break;
-    }
-    case 'goto': goTo(el.dataset.target); break;
-    case 'enroll': loginRole = 'student'; authMode = 'signup'; renderLogin(); goTo('login'); toast('Create a student account to enroll'); break;
+    case 'auth-mode': authMode = el.dataset.mode; refreshLoginCard(); goTo('login'); break;
+    case 'login-role': loginRole = el.dataset.role; refreshLoginCard(); break;
+    case 'goto':
+      if (!document.getElementById(el.dataset.target)) { history.replaceState(null, '', location.pathname + location.search); render(); }
+      goTo(el.dataset.target); break;
+    case 'enroll': loginRole = 'student'; authMode = 'signup'; refreshLoginCard(); goTo('login'); toast('Create a student account to enroll'); break;
+    case 't-subject': tf.subject = el.dataset.s; document.querySelectorAll('.chip').forEach(ch => ch.classList.toggle('active', ch === el)); refreshTutors(); break;
+    case 't-reset': tf.q = ''; tf.subject = 'All'; tf.mode = 'any'; $('#t-q').value = ''; $('#t-mode').value = 'any';
+      document.querySelectorAll('.chip').forEach(ch => ch.classList.toggle('active', ch.dataset.s === 'All')); refreshTutors(); break;
     case 'demo': login(db.users.find(x => x.email === (loginRole === 'teacher' ? 'teacher@demo.com' : 'student@demo.com'))); break;
 
     case 'new-class':
